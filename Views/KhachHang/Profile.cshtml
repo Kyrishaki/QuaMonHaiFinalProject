@@ -1,4 +1,4 @@
-﻿@model LTWEB_QuaMonHai_CuoiKy.Models.KhachHang
+﻿@model LTWEB_QuaMonHai_CuoiKy.ViewModels.ProfileVM
 @{
     ViewData["Title"] = "Hồ Sơ Cá Nhân";
 }
@@ -10,8 +10,8 @@
         </div>
     </div>
 
-    <!-- Hiện thông báo thành công nếu có -->
-    @if (TempData["Success"] != null) {
+    @if (TempData["Success"] != null)
+    {
         <div class="alert alert-success alert-dismissible fade show shadow-sm rounded-3" role="alert">
             <i class="fa fa-check-circle me-2"></i>@TempData["Success"]
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -30,16 +30,20 @@
                 <h4 class="fw-bold text-dark mb-1">@Model.HoTen</h4>
                 <p class="text-muted mb-3">@@@Model.MaKh</p>
 
-                @if (Model.VaiTro == 1) {
+                @if (Model.VaiTro == 1)
+                {
                     <span class="badge bg-danger rounded-pill px-3 py-2 fw-bold shadow-sm mb-3"><i class="fa fa-star me-1"></i> Quản Trị Viên (Admin)</span>
                 }
-                else {
+                else
+                {
                     <span class="badge bg-success rounded-pill px-3 py-2 fw-bold shadow-sm mb-3"><i class="fa fa-user me-1"></i> Khách Hàng</span>
                 }
 
-                <div class="d-grid mt-2">
-                    <a asp-action="DangXuat" class="btn btn-outline-danger rounded-pill fw-bold"><i class="fa fa-sign-out-alt me-2"></i>Đăng xuất ngay</a>
-                </div>
+                <form asp-action="DangXuat" method="post" class="d-grid mt-2">
+                    <button type="submit" class="btn btn-outline-danger rounded-pill fw-bold">
+                        <i class="fa fa-sign-out-alt me-2"></i>Đăng xuất ngay
+                    </button>
+                </form>
             </div>
         </div>
 
@@ -50,26 +54,21 @@
                     <h5 class="fw-bold text-dark mb-0">Cập nhật thông tin</h5>
                 </div>
                 <div class="card-body p-4">
-                    <form asp-action="Profile" enctype="multipart/form-data">
+                    <form asp-action="Profile" method="post" enctype="multipart/form-data">
                         <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
-                        <!-- Giấu các trường không cho sửa vào thẻ hidden -->
+                        <!-- Chỉ giữ thông tin hiển thị không nhạy cảm -->
                         <input type="hidden" asp-for="MaKh" />
-                        <input type="hidden" asp-for="MatKhau" />
                         <input type="hidden" asp-for="Hinh" />
                         <input type="hidden" asp-for="VaiTro" />
-                        <input type="hidden" asp-for="HieuLuc" />
-                        <input type="hidden" asp-for="RandomKey" />
 
                         <div class="row g-3">
-                            <!-- Họ và Tên -->
                             <div class="col-md-12">
-                                <label asp-for="HoTen" class="form-label fw-bold text-muted">Họ và tên</label>
-                                <input asp-for="HoTen" class="form-control rounded-pill" required />
+                                <label asp-for="HoTen" class="form-label fw-bold text-muted"></label>
+                                <input asp-for="HoTen" class="form-control rounded-pill" />
                                 <span asp-validation-for="HoTen" class="text-danger small"></span>
                             </div>
 
-                            <!-- Giới tính -->
                             <div class="col-md-6">
                                 <label class="form-label fw-bold text-muted d-block">Giới tính</label>
                                 <div class="d-flex gap-3 px-2 mt-2">
@@ -84,32 +83,30 @@
                                 </div>
                             </div>
 
-                            <!-- Ngày sinh -->
                             <div class="col-md-6">
-                                <label asp-for="NgaySinh" class="form-label fw-bold text-muted">Ngày sinh</label>
-                                <!-- Đổi format để thẻ input type="date" có thể đọc được -->
+                                <label asp-for="NgaySinh" class="form-label fw-bold text-muted"></label>
                                 <input asp-for="NgaySinh" type="date" class="form-control rounded-pill" asp-format="{0:yyyy-MM-dd}" />
+                                <span asp-validation-for="NgaySinh" class="text-danger small"></span>
                             </div>
 
-                            <!-- Số điện thoại -->
                             <div class="col-md-6">
-                                <label asp-for="DienThoai" class="form-label fw-bold text-muted">Số điện thoại</label>
+                                <label asp-for="DienThoai" class="form-label fw-bold text-muted"></label>
                                 <input asp-for="DienThoai" class="form-control rounded-pill" />
+                                <span asp-validation-for="DienThoai" class="text-danger small"></span>
                             </div>
 
-                            <!-- Email -->
                             <div class="col-md-6">
-                                <label asp-for="Email" class="form-label fw-bold text-muted">Địa chỉ Email</label>
-                                <input asp-for="Email" type="email" class="form-control rounded-pill" required />
+                                <label asp-for="Email" class="form-label fw-bold text-muted"></label>
+                                <input asp-for="Email" type="email" class="form-control rounded-pill" />
+                                <span asp-validation-for="Email" class="text-danger small"></span>
                             </div>
 
-                            <!-- Địa chỉ -->
                             <div class="col-12">
-                                <label asp-for="DiaChi" class="form-label fw-bold text-muted">Địa chỉ liên hệ</label>
+                                <label asp-for="DiaChi" class="form-label fw-bold text-muted"></label>
                                 <input asp-for="DiaChi" class="form-control rounded-pill" />
+                                <span asp-validation-for="DiaChi" class="text-danger small"></span>
                             </div>
 
-                            <!-- Đổi Avatar -->
                             <div class="col-12">
                                 <label class="form-label fw-bold text-muted">Đổi ảnh đại diện (Tùy chọn)</label>
                                 <input type="file" name="fHinh" class="form-control rounded-pill" accept="image/*" />

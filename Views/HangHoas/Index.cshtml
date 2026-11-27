@@ -10,8 +10,8 @@
     <div class="d-flex justify-content-between align-items-center mb-4 border-bottom pb-3">
         <h2 class="m-0 text-dark"><i class="fa fa-shopping-bag me-2 text-primary"></i>Sản Phẩm Của Chúng Tôi</h2>
 
-        <!-- BẢO MẬT: CHỈ ADMIN MỚI THẤY NÚT THÊM MỚI -->
-        @if (User.IsInRole("Admin")) {
+        @if (User.IsInRole("Admin"))
+        {
             <div>
                 <a asp-action="Create" class="btn btn-success rounded-pill px-4 shadow-sm">
                     <i class="fa fa-plus me-1"></i> Thêm mới (Admin)
@@ -20,9 +20,19 @@
         }
     </div>
 
-    @if (TempData["Success"] != null) {
-        <div class="alert alert-success shadow-sm rounded-3">
+    @if (TempData["Success"] != null)
+    {
+        <div class="alert alert-success alert-dismissible fade show shadow-sm rounded-3" role="alert">
             <i class="fa fa-check-circle me-2"></i>@TempData["Success"]
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    }
+
+    @if (TempData["Error"] != null || ViewBag.ApiError != null)
+    {
+        <div class="alert alert-danger alert-dismissible fade show shadow-sm rounded-3" role="alert">
+            <i class="fa fa-exclamation-triangle me-2"></i>@(TempData["Error"] ?? ViewBag.ApiError)
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     }
 
@@ -35,7 +45,8 @@
         <!-- DANH SÁCH SẢN PHẨM -->
         <div class="col-lg-9 col-md-8">
             <div class="row g-3">
-                @foreach (var item in Model) {
+                @foreach (var item in Model)
+                {
                     <div class="col-sm-6 col-lg-4">
                         <div class="card h-100 shadow-sm border-0 rounded-3 overflow-hidden product-card position-relative">
 
@@ -52,24 +63,23 @@
                                 <h6 class="card-title text-truncate mb-1" title="@item.TenHh">@item.TenHh</h6>
                                 <p class="text-primary fw-bold fs-5 mb-3" style="color: #81c408 !important;">$@item.DonGia</p>
 
-                                <!-- BẢO MẬT: PHÂN QUYỀN HIỂN THỊ NÚT Ở TỪNG SẢN PHẨM -->
-                                <div class="btn-group mt-auto w-100 shadow-sm rounded-pill overflow-hidden">
-
-                                    <!-- Nút Xem chi tiết thì ai cũng được bấm -->
-                                    <a asp-action="Details" asp-route-id="@item.MaHh" class="btn btn-sm btn-light border-end text-info fw-bold">
+                                <div class="d-flex mt-auto w-100 shadow-sm rounded-pill overflow-hidden border">
+                                    <a asp-action="Details" asp-route-id="@item.MaHh" class="btn btn-sm btn-light border-end text-info fw-bold flex-fill rounded-0">
                                         <i class="fa fa-eye me-1"></i> Xem
                                     </a>
 
-                                    @if (User.IsInRole("Admin")) {
-                                        <!-- Nếu là Admin: Hiện nút Sửa và Xóa -->
-                                        <a asp-action="Edit" asp-route-id="@item.MaHh" class="btn btn-sm btn-light border-end text-warning fw-bold">Sửa</a>
-                                        <a asp-action="Delete" asp-route-id="@item.MaHh" class="btn btn-sm btn-light text-danger fw-bold">Xóa</a>
+                                    @if (User.IsInRole("Admin"))
+                                    {
+                                        <a asp-action="Edit" asp-route-id="@item.MaHh" class="btn btn-sm btn-light border-end text-warning fw-bold flex-fill rounded-0">Sửa</a>
+                                        <a asp-action="Delete" asp-route-id="@item.MaHh" class="btn btn-sm btn-light text-danger fw-bold flex-fill rounded-0">Xóa</a>
                                     }
-                                    else {
-                                        <!-- Nếu là Khách thường: Hiện nút Thêm vào giỏ hàng -->
-                                        <a asp-action="AddToCart" asp-controller="Cart" asp-route-id="@item.MaHh" class="btn btn-sm btn-light text-success fw-bold">
-                                            <i class="fa fa-shopping-cart me-1"></i> Thêm giỏ
-                                        </a>
+                                    else
+                                    {
+                                        <form asp-action="AddToCart" asp-controller="Cart" asp-route-id="@item.MaHh" method="post" class="flex-fill m-0">
+                                            <button type="submit" class="btn btn-sm btn-light text-success fw-bold w-100 rounded-0">
+                                                <i class="fa fa-shopping-cart me-1"></i> Thêm giỏ
+                                            </button>
+                                        </form>
                                     }
                                 </div>
                             </div>

@@ -7,23 +7,11 @@
     double finalTotal = ViewBag.FinalTotal != null ? (double)ViewBag.FinalTotal : (totalPrice + shippingFee);
 }
 
-<!-- Single Page Header start -->
-<div class="container-fluid page-header py-5">
-    <h1 class="text-center text-white display-6">Thanh Toán</h1>
-    <ol class="breadcrumb justify-content-center mb-0">
-        <li class="breadcrumb-item"><a asp-controller="Home" asp-action="Index">Trang chủ</a></li>
-        <li class="breadcrumb-item"><a asp-controller="Cart" asp-action="Index">Giỏ hàng</a></li>
-        <li class="breadcrumb-item active text-white">Thanh toán</li>
-    </ol>
-</div>
-<!-- Single Page Header End -->
-
 <!-- Checkout Page Start -->
 <div class="container-fluid py-5">
     <div class="container py-5">
         <h1 class="mb-4">Chi tiết thanh toán</h1>
         <form asp-action="Checkout" method="post">
-            @Html.AntiForgeryToken()
             <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
 
             <div class="row g-5">
@@ -65,7 +53,10 @@
                                     <tr>
                                         <th scope="row">
                                             <div class="d-flex align-items-center mt-2">
-                                                <img src="~/Hinh/HangHoa/@item.Hinh" class="img-fluid rounded-circle" style="width: 50px; height: 50px; object-fit: cover;" alt="@item.TenHh" onerror="this.src='/Hinh/HangHoa/default.png';">
+                                                <img src="@Url.Content("~/img/Hinh/HangHoa/" + (string.IsNullOrEmpty(item.Hinh) ? "no-image.jpg" : item.Hinh))"
+                                                     class="img-fluid rounded-circle"
+                                                     style="width: 50px; height: 50px; object-fit: cover;"
+                                                     alt="@item.TenHh">
                                             </div>
                                         </th>
                                         <td class="py-4">@item.TenHh</td>
@@ -124,3 +115,9 @@
     </div>
 </div>
 <!-- Checkout Page End -->
+
+@section Scripts {
+    @{
+        await Html.RenderPartialAsync("_ValidationScriptsPartial");
+    }
+}

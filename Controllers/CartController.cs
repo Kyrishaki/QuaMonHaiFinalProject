@@ -1,118 +1,126 @@
-using LTWEB_QuaMonHai_CuoiKy.Models;
 using LTWEB_QuaMonHai_CuoiKy.Services;
 using LTWEB_QuaMonHai_CuoiKy.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Newtonsoft.Json;
 
 namespace LTWEB_QuaMonHai_CuoiKy.Controllers
 {
     [Authorize]
-    public class CartController : Controller
+    public class CartController : BaseApiController
     {
-        private readonly IConsumeApi _api;
-
-        public CartController(IConsumeApi api)
+        public CartController(IConsumeApi api) : base(api)
         {
-            _api = api;
-        }
-
-        private string GetJwtToken()
-        {
-            return HttpContext.Session.GetString("JWT_TOKEN") ?? string.Empty;
         }
 
         // GET: Cart
         public async Task<IActionResult> Index()
         {
-            var token = GetJwtToken();
-            var res = await _api.GetAsync("Cart", null, token);
+            if (!HasJwtToken()) return await ForceReloginAsync();
+
+            var res = await _api.GetAsync("Cart", null, GetJwtToken());
+            if (IsUnauthorized(res)) return await ForceReloginAsync(res.Message);
 
             var cartItems = new List<CartItem>();
-            if (res.Success && res.Data != null)
+            if (res.Success && res.Data != null && res.Data.items != null)
             {
-                if (res.Data.items != null)
-                {
-                    cartItems = JsonConvert.DeserializeObject<List<CartItem>>(JsonConvert.SerializeObject(res.Data.items)) ?? new List<CartItem>();
-                }
+                cartItems = ConvertDynamic<List<CartItem>>(res.Data.items) ?? new List<CartItem>();
+            }
+            else if (!res.Success && !string.IsNullOrWhiteSpace(res.Message))
+            {
+                TempData["Error"] = res.Message;
             }
 
             return View(cartItems);
         }
 
-        // GET: Cart/AddToCart/5
+        // POST: Cart/AddToCart/5
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> AddToCart(int id, int quantity = 1)
         {
-            var token = GetJwtToken();
-            var pars = new Dictionary<string, dynamic> { { "quantity", quantity } };
+            if (!HasJwtToken()) return await ForceReloginAsync();
+            if (quantity < 1) quantity = 1;
 
-            var res = await _api.PostAsync($"Cart/add/{id}?quantity={quantity}", null, token);
-            if (!res.Success)
+            var res = await _api.PostAsync($"Cart/add/{id}?quantity={quantity}", null, GetJwtToken());
+            if (IsUnauthorized(res)) return await ForceReloginAsync(res.Message);
+
+            if (res.Success)
+            {
+                TempData["Success"] = "Đã thêm sản phẩm vào giỏ hàng!";
+            }
+            else
             {
                 TempData["Error"] = res.Message;
             }
 
-            return RedirectToAction("Index");
+            return RedirectToAction(nameof(Index));
         }
 
-        // GET: Cart/Delete/5
+        // POST: Cart/Delete/5
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> Delete(int id)
         {
-            var token = GetJwtToken();
-            var res = await _api.DeleteAsync($"Cart/delete/{id}", null, token);
+            if (!HasJwtToken()) return await ForceReloginAsync();
 
-            if (!res.Success)
+            var res = await _api.DeleteAsync($"Cart/delete/{id}", null, GetJwtToken());
+            if (IsUnauthorized(res)) return await ForceReloginAsync(res.Message);
+
+            if (res.Success)
+            {
+                TempData["Success"] = "Đã xóa sản phẩm khỏi giỏ hàng.";
+            }
+            else
             {
                 TempData["Error"] = res.Message;
             }
 
-            return RedirectToAction("Index");
+            return RedirectToAction(nameof(Index));
         }
 
-        // GET: Cart/UpdateQuantity?id=5&delta=1
+        // POST: Cart/UpdateQuantity
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> UpdateQuantity(int id, int delta)
         {
-            var token = GetJwtToken();
-            var res = await _api.PutAsync($"Cart/update-quantity/{id}?delta={delta}", null, token);
+            if (!HasJwtToken()) return await ForceReloginAsync();
+
+            var res = await _api.PutAsync($"Cart/update-quantity/{id}?delta={delta}", null, GetJwtToken());
+            if (IsUnauthorized(res)) return await ForceReloginAsync(res.Message);
 
             if (!res.Success)
             {
                 TempData["Error"] = res.Message;
             }
 
-            return RedirectToAction("Index");
+            return RedirectToAction(nameof(Index));
         }
 
         // GET: Cart/Checkout
         [HttpGet]
         public async Task<IActionResult> Checkout()
         {
-            var token = GetJwtToken();
-            var res = await _api.GetAsync("Cart/checkout", null, token);
+            if (!HasJwtToken()) return await ForceReloginAsync();
+
+            var res = await _api.GetAsync("Cart/checkout", null, GetJwtToken());
+            if (IsUnauthorized(res)) return await ForceReloginAsync(res.Message);
 
             if (!res.Success || res.Data == null)
             {
-                TempData["Error"] = res.Message ?? "Không thể lấy thông tin thanh toán.";
-                return RedirectToAction("Index");
+                TempData["Error"] = string.IsNullOrWhiteSpace(res.Message)
+                    ? "Không thể lấy thông tin thanh toán."
+                    : res.Message;
+                return RedirectToAction(nameof(Index));
             }
 
             var model = new CheckoutVM();
             if (res.Data.customerInfo != null)
             {
-                model.HoTen = res.Data.customerInfo.hoTen ?? "";
-                model.DiaChi = res.Data.customerInfo.diaChi ?? "";
+                model.HoTen = (string)(res.Data.customerInfo.hoTen ?? string.Empty);
+                model.DiaChi = (string)(res.Data.customerInfo.diaChi ?? string.Empty);
             }
 
-            if (res.Data.cartItems != null)
-            {
-                var cartItems = JsonConvert.DeserializeObject<List<CartItem>>(JsonConvert.SerializeObject(res.Data.cartItems));
-                ViewBag.Cart = cartItems;
-            }
-
-            ViewBag.TotalPrice = (double)(res.Data.totalPrice ?? 0);
-            ViewBag.ShippingFee = (double)(res.Data.shippingFee ?? 0);
-            ViewBag.FinalTotal = (double)(res.Data.finalTotal ?? 0);
-
+            PopulateCheckoutViewBag(res.Data);
             return View(model);
         }
 
@@ -121,7 +129,7 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Checkout(CheckoutVM model)
         {
-            var token = GetJwtToken();
+            if (!HasJwtToken()) return await ForceReloginAsync();
 
             if (ModelState.IsValid)
             {
@@ -132,27 +140,25 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
                     GhiChu = model.GhiChu
                 };
 
-                var res = await _api.PostAsync("Cart/checkout", body, token);
+                var res = await _api.PostAsync("Cart/checkout", body, GetJwtToken());
+                if (IsUnauthorized(res)) return await ForceReloginAsync(res.Message);
+
                 if (res.Success && res.Data != null)
                 {
                     int orderId = (int)(res.Data.orderId ?? 0);
-                    return RedirectToAction("Success", new { id = orderId });
+                    return RedirectToAction(nameof(Success), new { id = orderId });
                 }
 
-                ModelState.AddModelError(string.Empty, res.Message ?? "Đặt hàng thất bại.");
+                ModelState.AddModelError(string.Empty, string.IsNullOrWhiteSpace(res.Message) ? "Đặt hàng thất bại." : res.Message);
             }
 
-            // Nếu thất bại thì lấy lại giỏ hàng hiển thị
-            var resCart = await _api.GetAsync("Cart/checkout", null, token);
+            // Nếu thất bại thì nạp lại giỏ hàng để hiển thị
+            var resCart = await _api.GetAsync("Cart/checkout", null, GetJwtToken());
+            if (IsUnauthorized(resCart)) return await ForceReloginAsync(resCart.Message);
+
             if (resCart.Success && resCart.Data != null)
             {
-                if (resCart.Data.cartItems != null)
-                {
-                    ViewBag.Cart = JsonConvert.DeserializeObject<List<CartItem>>(JsonConvert.SerializeObject(resCart.Data.cartItems));
-                }
-                ViewBag.TotalPrice = (double)(resCart.Data.totalPrice ?? 0);
-                ViewBag.ShippingFee = (double)(resCart.Data.shippingFee ?? 0);
-                ViewBag.FinalTotal = (double)(resCart.Data.finalTotal ?? 0);
+                PopulateCheckoutViewBag(resCart.Data);
             }
 
             return View(model);
@@ -163,6 +169,22 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
         {
             ViewBag.OrderId = id;
             return View();
+        }
+
+        private void PopulateCheckoutViewBag(dynamic data)
+        {
+            if (data.cartItems != null)
+            {
+                ViewBag.Cart = ConvertDynamic<List<CartItem>>(data.cartItems) ?? new List<CartItem>();
+            }
+            else
+            {
+                ViewBag.Cart = new List<CartItem>();
+            }
+
+            ViewBag.TotalPrice = (double)(data.totalPrice ?? 0);
+            ViewBag.ShippingFee = (double)(data.shippingFee ?? 0);
+            ViewBag.FinalTotal = (double)(data.finalTotal ?? 0);
         }
     }
 }

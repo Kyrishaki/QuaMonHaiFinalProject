@@ -5,24 +5,15 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Newtonsoft.Json;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 
 namespace LTWEB_QuaMonHai_CuoiKy.Controllers
 {
-    public class KhachHangController : Controller
+    public class KhachHangController : BaseApiController
     {
-        private readonly IConsumeApi _api;
-
-        public KhachHangController(IConsumeApi api)
+        public KhachHangController(IConsumeApi api) : base(api)
         {
-            _api = api;
-        }
-
-        private string GetJwtToken()
-        {
-            return HttpContext.Session.GetString("JWT_TOKEN") ?? string.Empty;
         }
 
         #region Register
@@ -33,19 +24,20 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> DangKy(RegisterVM model, IFormFile? Hinh)
         {
             if (ModelState.IsValid)
             {
                 using var form = new MultipartFormDataContent();
-                form.Add(new StringContent(model.MaKh ?? ""), "MaKh");
-                form.Add(new StringContent(model.MatKhau ?? ""), "MatKhau");
-                form.Add(new StringContent(model.HoTen ?? ""), "HoTen");
+                form.Add(new StringContent(model.MaKh ?? string.Empty), "MaKh");
+                form.Add(new StringContent(model.MatKhau ?? string.Empty), "MatKhau");
+                form.Add(new StringContent(model.HoTen ?? string.Empty), "HoTen");
                 form.Add(new StringContent(model.GioiTinh.ToString()), "GioiTinh");
                 form.Add(new StringContent(model.NgaySinh?.ToString("o") ?? DateTime.Now.ToString("o")), "NgaySinh");
-                if (!string.IsNullOrEmpty(model.DiaChi)) form.Add(new StringContent(model.DiaChi), "DiaChi");
-                if (!string.IsNullOrEmpty(model.DienThoai)) form.Add(new StringContent(model.DienThoai), "DienThoai");
-                form.Add(new StringContent(model.Email ?? ""), "Email");
+                if (!string.IsNullOrWhiteSpace(model.DiaChi)) form.Add(new StringContent(model.DiaChi), "DiaChi");
+                if (!string.IsNullOrWhiteSpace(model.DienThoai)) form.Add(new StringContent(model.DienThoai), "DienThoai");
+                form.Add(new StringContent(model.Email ?? string.Empty), "Email");
 
                 if (Hinh != null && Hinh.Length > 0)
                 {
@@ -58,11 +50,12 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
                 if (res.Success)
                 {
                     TempData["Success"] = "Đăng ký thành công! Vui lòng đăng nhập.";
-                    return RedirectToAction("DangNhap", "KhachHang");
+                    return RedirectToAction(nameof(DangNhap));
                 }
 
                 ModelState.AddModelError(string.Empty, res.Message);
             }
+
             return View(model);
         }
         #endregion
@@ -76,6 +69,7 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> DangNhap(LoginVM model, string? ReturnUrl)
         {
             ViewBag.ReturnUrl = ReturnUrl;
@@ -86,14 +80,14 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
 
                 if (res.Success && res.Data != null)
                 {
-                    string token = res.Data.token ?? "";
-                    string role = res.Data.role ?? "Customer";
-                    string hoTen = res.Data.hoTen ?? model.UserName;
-                    string email = res.Data.email ?? "";
-                    string maKh = res.Data.maKh ?? model.UserName;
+                    string token = (string)(res.Data.token ?? string.Empty);
+                    string role = (string)(res.Data.role ?? "Customer");
+                    string hoTen = (string)(res.Data.hoTen ?? model.UserName);
+                    string email = (string)(res.Data.email ?? string.Empty);
+                    string maKh = (string)(res.Data.maKh ?? model.UserName);
 
                     // Lưu JWT Token vào Session để gọi các API bảo mật tiếp theo
-                    HttpContext.Session.SetString("JWT_TOKEN", token);
+                    HttpContext.Session.SetString(JwtSessionKey, token);
 
                     var claims = new List<Claim>
                     {
@@ -106,47 +100,82 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
                     var claimsIdentity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
                     var claimsPrincipal = new ClaimsPrincipal(claimsIdentity);
 
-                    await HttpContext.SignInAsync(claimsPrincipal);
+                    await HttpContext.SignInAsync(
+                        CookieAuthenticationDefaults.AuthenticationScheme,
+                        claimsPrincipal,
+                        new AuthenticationProperties
+                        {
+                            IsPersistent = false,
+                            ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(30)
+                        });
 
                     if (!string.IsNullOrEmpty(ReturnUrl) && Url.IsLocalUrl(ReturnUrl))
                     {
                         return Redirect(ReturnUrl);
                     }
-                    return Redirect("/");
+
+                    return RedirectToAction("Index", "Home");
                 }
 
-                ModelState.AddModelError("loi", res.Message);
+                ModelState.AddModelError(string.Empty, string.IsNullOrWhiteSpace(res.Message) ? "Sai tên đăng nhập hoặc mật khẩu." : res.Message);
             }
+
             return View(model);
         }
         #endregion
 
+        #region Profile
         [Authorize]
         [HttpGet]
         public async Task<IActionResult> Profile()
         {
-            var token = GetJwtToken();
-            var res = await _api.GetAsync("KhachHang/profile", null, token);
+            if (!HasJwtToken()) return await ForceReloginAsync();
 
-            if (!res.Success || res.Data == null)
+            var res = await _api.GetAsync("KhachHang/profile", null, GetJwtToken());
+            if (IsUnauthorized(res) || !res.Success || res.Data == null)
             {
-                return RedirectToAction("DangNhap");
+                return await ForceReloginAsync(res.Message);
             }
 
-            var khachHang = JsonConvert.DeserializeObject<KhachHang>(JsonConvert.SerializeObject(res.Data));
-            return View(khachHang);
+            var khachHang = res.GetData<KhachHang>();
+            if (khachHang == null)
+            {
+                return await ForceReloginAsync();
+            }
+
+            var vm = new ProfileVM
+            {
+                MaKh = khachHang.MaKh,
+                HoTen = khachHang.HoTen,
+                GioiTinh = khachHang.GioiTinh,
+                NgaySinh = khachHang.NgaySinh,
+                DiaChi = khachHang.DiaChi,
+                DienThoai = khachHang.DienThoai,
+                Email = khachHang.Email,
+                Hinh = khachHang.Hinh,
+                VaiTro = khachHang.VaiTro
+            };
+
+            return View(vm);
         }
 
         [Authorize]
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Profile(KhachHang model, IFormFile? fHinh)
+        public async Task<IActionResult> Profile(ProfileVM model, IFormFile? fHinh)
         {
+            if (!HasJwtToken()) return await ForceReloginAsync();
+
+            if (!ModelState.IsValid)
+            {
+                return View(model);
+            }
+
             using var form = new MultipartFormDataContent();
-            form.Add(new StringContent(model.HoTen ?? ""), "HoTen");
-            form.Add(new StringContent(model.Email ?? ""), "Email");
-            if (!string.IsNullOrEmpty(model.DienThoai)) form.Add(new StringContent(model.DienThoai), "DienThoai");
-            if (!string.IsNullOrEmpty(model.DiaChi)) form.Add(new StringContent(model.DiaChi), "DiaChi");
+            form.Add(new StringContent(model.HoTen ?? string.Empty), "HoTen");
+            form.Add(new StringContent(model.Email ?? string.Empty), "Email");
+            if (!string.IsNullOrWhiteSpace(model.DienThoai)) form.Add(new StringContent(model.DienThoai), "DienThoai");
+            if (!string.IsNullOrWhiteSpace(model.DiaChi)) form.Add(new StringContent(model.DiaChi), "DiaChi");
             form.Add(new StringContent(model.NgaySinh.ToString("o")), "NgaySinh");
             form.Add(new StringContent(model.GioiTinh.ToString()), "GioiTinh");
 
@@ -157,28 +186,40 @@ namespace LTWEB_QuaMonHai_CuoiKy.Controllers
                 form.Add(fileContent, "FHinh", fHinh.FileName);
             }
 
-            var token = GetJwtToken();
-            var res = await _api.PutFormAsync("KhachHang/profile", form, token);
+            var res = await _api.PutFormAsync("KhachHang/profile", form, GetJwtToken());
+            if (IsUnauthorized(res)) return await ForceReloginAsync(res.Message);
 
             if (res.Success)
             {
                 TempData["Success"] = "Cập nhật hồ sơ cá nhân thành công!";
-                return RedirectToAction("Profile");
+                return RedirectToAction(nameof(Profile));
             }
 
             ModelState.AddModelError(string.Empty, res.Message);
             return View(model);
         }
+        #endregion
 
         [Authorize]
+        [HttpPost]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> DangXuat()
         {
             var token = GetJwtToken();
-            await _api.PostAsync("KhachHang/dang-xuat", null, token);
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                await _api.PostAsync("KhachHang/dang-xuat", null, token);
+            }
 
-            HttpContext.Session.Remove("JWT_TOKEN");
-            await HttpContext.SignOutAsync();
-            return Redirect("/");
+            HttpContext.Session.Remove(JwtSessionKey);
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return RedirectToAction("Index", "Home");
+        }
+
+        [HttpGet]
+        public IActionResult AccessDenied()
+        {
+            return View();
         }
     }
 }

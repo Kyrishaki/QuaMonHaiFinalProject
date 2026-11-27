@@ -2,6 +2,9 @@ using LTWEB_QuaMonHai_CuoiKy.ViewModels;
 
 namespace LTWEB_QuaMonHai_CuoiKy.Services
 {
+    /// <summary>
+    /// Interface gọi RESTful Web API (Chương 6 - Consume APIs).
+    /// </summary>
     public interface IConsumeApi
     {
         Task<ResponseData> GetAsync(string endpoint, Dictionary<string, dynamic>? dictPars = null, string accessToken = "");

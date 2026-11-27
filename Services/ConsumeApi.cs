@@ -1,5 +1,6 @@
 using LTWEB_QuaMonHai_CuoiKy.ViewModels;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System.Net.Http.Headers;
 using System.Text;
 
@@ -8,269 +9,184 @@ namespace LTWEB_QuaMonHai_CuoiKy.Services
     public class ConsumeApi : IConsumeApi
     {
         private readonly HttpClient _httpClient;
-        private readonly IConfiguration _configuration;
         private readonly Uri _baseAddress;
 
-        public ConsumeApi(IConfiguration configuration, IHttpClientFactory clientFactory)
+        public ConsumeApi(IAppSettings appSettings, IHttpClientFactory clientFactory)
         {
-            _configuration = configuration;
-            string urlApi = _configuration["ApiSettings:UrlApi"] ?? "https://localhost:7224/api/";
-            _baseAddress = new Uri(urlApi);
+            var apiSettings = appSettings.GetApiSettings();
+            _baseAddress = new Uri(apiSettings.UrlApi);
             _httpClient = clientFactory.CreateClient("ApiClient");
         }
 
-        public async Task<ResponseData> GetAsync(string endpoint, Dictionary<string, dynamic>? dictPars = null, string accessToken = "")
+        public Task<ResponseData> GetAsync(string endpoint, Dictionary<string, dynamic>? dictPars = null, string accessToken = "")
         {
-            ResponseData res = new ResponseData();
-            string uriApi = _baseAddress.ToString() + endpoint;
+            return SendRequestAsync(HttpMethod.Get, endpoint, dictPars, null, accessToken);
+        }
+
+        public Task<ResponseData> PostAsync(string endpoint, object? bodyData = null, string accessToken = "")
+        {
+            HttpContent? content = bodyData != null
+                ? new StringContent(JsonConvert.SerializeObject(bodyData), Encoding.UTF8, "application/json")
+                : null;
+            return SendRequestAsync(HttpMethod.Post, endpoint, null, content, accessToken);
+        }
+
+        public Task<ResponseData> PostFormAsync(string endpoint, MultipartFormDataContent formContent, string accessToken = "")
+        {
+            return SendRequestAsync(HttpMethod.Post, endpoint, null, formContent, accessToken);
+        }
+
+        public Task<ResponseData> PutAsync(string endpoint, object? bodyData = null, string accessToken = "")
+        {
+            HttpContent? content = bodyData != null
+                ? new StringContent(JsonConvert.SerializeObject(bodyData), Encoding.UTF8, "application/json")
+                : null;
+            return SendRequestAsync(HttpMethod.Put, endpoint, null, content, accessToken);
+        }
+
+        public Task<ResponseData> PutFormAsync(string endpoint, MultipartFormDataContent formContent, string accessToken = "")
+        {
+            return SendRequestAsync(HttpMethod.Put, endpoint, null, formContent, accessToken);
+        }
+
+        public Task<ResponseData> DeleteAsync(string endpoint, Dictionary<string, dynamic>? dictPars = null, string accessToken = "")
+        {
+            return SendRequestAsync(HttpMethod.Delete, endpoint, dictPars, null, accessToken);
+        }
+
+        private async Task<ResponseData> SendRequestAsync(
+            HttpMethod method,
+            string endpoint,
+            Dictionary<string, dynamic>? dictPars,
+            HttpContent? content,
+            string accessToken)
+        {
+            var uriApi = BuildRequestUri(endpoint, dictPars);
+
+            using var request = new HttpRequestMessage(method, uriApi);
+            if (!string.IsNullOrWhiteSpace(accessToken))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            }
+
+            if (content != null)
+            {
+                request.Content = content;
+            }
+
+            try
+            {
+                using var response = await _httpClient.SendAsync(request);
+                var statusCode = Convert.ToInt32(response.StatusCode);
+                var isSuccess = response.IsSuccessStatusCode;
+                var rawContent = await response.Content.ReadAsStringAsync();
+
+                if (string.IsNullOrWhiteSpace(rawContent))
+                {
+                    return new ResponseData(
+                        isSuccess,
+                        isSuccess ? "Request successful" : GetDefaultStatusMessage(statusCode, response.ReasonPhrase),
+                        null,
+                        isSuccess ? string.Empty : (response.ReasonPhrase ?? string.Empty),
+                        statusCode);
+                }
+
+                ResponseData? parsed = null;
+                bool hasSuccessProperty = false;
+                string? problemDetailTitle = null;
+
+                try
+                {
+                    var jToken = JToken.Parse(rawContent);
+                    if (jToken is JObject jObj)
+                    {
+                        hasSuccessProperty = jObj.Properties().Any(p =>
+                            string.Equals(p.Name, "success", StringComparison.OrdinalIgnoreCase));
+                        problemDetailTitle = jObj["title"]?.ToString();
+                    }
+
+                    parsed = jToken.ToObject<ResponseData>();
+                }
+                catch (JsonException)
+                {
+                    // API trả về text thuần hoặc HTML lỗi thay vì JSON ResponseData
+                    return new ResponseData(
+                        isSuccess,
+                        isSuccess ? rawContent : GetDefaultStatusMessage(statusCode, rawContent),
+                        null,
+                        isSuccess ? string.Empty : rawContent,
+                        statusCode);
+                }
+
+                var res = parsed ?? new ResponseData();
+                res.StatusCode = statusCode;
+
+                if (!isSuccess)
+                {
+                    res.Success = false;
+                    if (string.IsNullOrWhiteSpace(res.Message))
+                    {
+                        res.Message = !string.IsNullOrWhiteSpace(problemDetailTitle)
+                            ? problemDetailTitle
+                            : GetDefaultStatusMessage(statusCode, response.ReasonPhrase);
+                    }
+                }
+                else if (!hasSuccessProperty)
+                {
+                    // API trả 2xx nhưng không bọc trường "success"
+                    res.Success = true;
+                }
+
+                return res;
+            }
+            catch (TaskCanceledException ex)
+            {
+                return new ResponseData(false, "Hết thời gian chờ kết nối tới API.", null, ex.Message, 408);
+            }
+            catch (Exception ex)
+            {
+                return new ResponseData(false, "Lỗi kết nối tới API: " + ex.Message, null, ex.ToString(), 503);
+            }
+        }
+
+        private string BuildRequestUri(string endpoint, Dictionary<string, dynamic>? dictPars)
+        {
+            var normalizedEndpoint = endpoint.TrimStart('/');
+            var uriBuilder = new StringBuilder(_baseAddress.ToString());
+            uriBuilder.Append(normalizedEndpoint);
 
             if (dictPars != null && dictPars.Any())
             {
-                string parameters = "?";
-                int i = 0;
-                foreach (KeyValuePair<string, dynamic> item in dictPars)
+                bool hasQuery = normalizedEndpoint.Contains('?');
+                foreach (var item in dictPars)
                 {
                     if (item.Value != null)
                     {
-                        parameters += (i == 0 ? "" : "&") + $"{item.Key}={Uri.EscapeDataString(item.Value.ToString())}";
-                        i++;
+                        uriBuilder.Append(hasQuery ? '&' : '?');
+                        uriBuilder.Append(Uri.EscapeDataString(item.Key));
+                        uriBuilder.Append('=');
+                        uriBuilder.Append(Uri.EscapeDataString(item.Value.ToString() ?? string.Empty));
+                        hasQuery = true;
                     }
                 }
-                uriApi += parameters;
             }
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, uriApi);
-            if (!string.IsNullOrEmpty(accessToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            }
-
-            try
-            {
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-                if (!string.IsNullOrEmpty(content))
-                {
-                    res = JsonConvert.DeserializeObject<ResponseData>(content) ?? new ResponseData();
-                }
-                else
-                {
-                    res.Success = response.IsSuccessStatusCode;
-                    res.Message = response.ReasonPhrase ?? "";
-                }
-            }
-            catch (Exception ex)
-            {
-                res.Success = false;
-                res.Message = "Lỗi kết nối tới API: " + ex.Message;
-                res.Error = ex.ToString();
-            }
-
-            return res;
+            return uriBuilder.ToString();
         }
 
-        public async Task<ResponseData> PostAsync(string endpoint, object? bodyData = null, string accessToken = "")
+        private static string GetDefaultStatusMessage(int statusCode, string? fallback)
         {
-            ResponseData res = new ResponseData();
-            string uriApi = _baseAddress.ToString() + endpoint;
-
-            using var request = new HttpRequestMessage(HttpMethod.Post, uriApi);
-            if (!string.IsNullOrEmpty(accessToken))
+            return statusCode switch
             {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            }
-
-            if (bodyData != null)
-            {
-                string jsonBody = JsonConvert.SerializeObject(bodyData);
-                request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-            }
-
-            try
-            {
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-                if (!string.IsNullOrEmpty(content))
-                {
-                    res = JsonConvert.DeserializeObject<ResponseData>(content) ?? new ResponseData();
-                }
-                else
-                {
-                    res.Success = response.IsSuccessStatusCode;
-                    res.Message = response.ReasonPhrase ?? "";
-                }
-            }
-            catch (Exception ex)
-            {
-                res.Success = false;
-                res.Message = "Lỗi kết nối tới API: " + ex.Message;
-                res.Error = ex.ToString();
-            }
-
-            return res;
-        }
-
-        public async Task<ResponseData> PostFormAsync(string endpoint, MultipartFormDataContent formContent, string accessToken = "")
-        {
-            ResponseData res = new ResponseData();
-            string uriApi = _baseAddress.ToString() + endpoint;
-
-            using var request = new HttpRequestMessage(HttpMethod.Post, uriApi);
-            if (!string.IsNullOrEmpty(accessToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            }
-            request.Content = formContent;
-
-            try
-            {
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-                if (!string.IsNullOrEmpty(content))
-                {
-                    res = JsonConvert.DeserializeObject<ResponseData>(content) ?? new ResponseData();
-                }
-                else
-                {
-                    res.Success = response.IsSuccessStatusCode;
-                    res.Message = response.ReasonPhrase ?? "";
-                }
-            }
-            catch (Exception ex)
-            {
-                res.Success = false;
-                res.Message = "Lỗi kết nối tới API: " + ex.Message;
-                res.Error = ex.ToString();
-            }
-
-            return res;
-        }
-
-        public async Task<ResponseData> PutAsync(string endpoint, object? bodyData = null, string accessToken = "")
-        {
-            ResponseData res = new ResponseData();
-            string uriApi = _baseAddress.ToString() + endpoint;
-
-            using var request = new HttpRequestMessage(HttpMethod.Put, uriApi);
-            if (!string.IsNullOrEmpty(accessToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            }
-
-            if (bodyData != null)
-            {
-                string jsonBody = JsonConvert.SerializeObject(bodyData);
-                request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
-            }
-
-            try
-            {
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-                if (!string.IsNullOrEmpty(content))
-                {
-                    res = JsonConvert.DeserializeObject<ResponseData>(content) ?? new ResponseData();
-                }
-                else
-                {
-                    res.Success = response.IsSuccessStatusCode;
-                    res.Message = response.ReasonPhrase ?? "";
-                }
-            }
-            catch (Exception ex)
-            {
-                res.Success = false;
-                res.Message = "Lỗi kết nối tới API: " + ex.Message;
-                res.Error = ex.ToString();
-            }
-
-            return res;
-        }
-
-        public async Task<ResponseData> PutFormAsync(string endpoint, MultipartFormDataContent formContent, string accessToken = "")
-        {
-            ResponseData res = new ResponseData();
-            string uriApi = _baseAddress.ToString() + endpoint;
-
-            using var request = new HttpRequestMessage(HttpMethod.Put, uriApi);
-            if (!string.IsNullOrEmpty(accessToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            }
-            request.Content = formContent;
-
-            try
-            {
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-                if (!string.IsNullOrEmpty(content))
-                {
-                    res = JsonConvert.DeserializeObject<ResponseData>(content) ?? new ResponseData();
-                }
-                else
-                {
-                    res.Success = response.IsSuccessStatusCode;
-                    res.Message = response.ReasonPhrase ?? "";
-                }
-            }
-            catch (Exception ex)
-            {
-                res.Success = false;
-                res.Message = "Lỗi kết nối tới API: " + ex.Message;
-                res.Error = ex.ToString();
-            }
-
-            return res;
-        }
-
-        public async Task<ResponseData> DeleteAsync(string endpoint, Dictionary<string, dynamic>? dictPars = null, string accessToken = "")
-        {
-            ResponseData res = new ResponseData();
-            string uriApi = _baseAddress.ToString() + endpoint;
-
-            if (dictPars != null && dictPars.Any())
-            {
-                string parameters = "?";
-                int i = 0;
-                foreach (KeyValuePair<string, dynamic> item in dictPars)
-                {
-                    if (item.Value != null)
-                    {
-                        parameters += (i == 0 ? "" : "&") + $"{item.Key}={Uri.EscapeDataString(item.Value.ToString())}";
-                        i++;
-                    }
-                }
-                uriApi += parameters;
-            }
-
-            using var request = new HttpRequestMessage(HttpMethod.Delete, uriApi);
-            if (!string.IsNullOrEmpty(accessToken))
-            {
-                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-            }
-
-            try
-            {
-                HttpResponseMessage response = await _httpClient.SendAsync(request);
-                var content = await response.Content.ReadAsStringAsync();
-                if (!string.IsNullOrEmpty(content))
-                {
-                    res = JsonConvert.DeserializeObject<ResponseData>(content) ?? new ResponseData();
-                }
-                else
-                {
-                    res.Success = response.IsSuccessStatusCode;
-                    res.Message = response.ReasonPhrase ?? "";
-                }
-            }
-            catch (Exception ex)
-            {
-                res.Success = false;
-                res.Message = "Lỗi kết nối tới API: " + ex.Message;
-                res.Error = ex.ToString();
-            }
-
-            return res;
+                400 => "Dữ liệu gửi lên không hợp lệ (400 Bad Request).",
+                401 => "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại (401 Unauthorized).",
+                403 => "Bạn không có quyền thực hiện thao tác này (403 Forbidden).",
+                404 => "Không tìm thấy dữ liệu yêu cầu (404 Not Found).",
+                405 => "Phương thức HTTP không được hỗ trợ (405 Method Not Allowed).",
+                429 => "Bạn thao tác quá nhanh, vui lòng thử lại sau (429 Too Many Requests).",
+                >= 500 => "Lỗi hệ thống máy chủ API (500 Internal Server Error).",
+                _ => string.IsNullOrWhiteSpace(fallback) ? $"Yêu cầu thất bại (HTTP {statusCode})." : fallback
+            };
         }
     }
 }

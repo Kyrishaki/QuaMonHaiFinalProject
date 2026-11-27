@@ -11,6 +11,13 @@
         <h2 class="m-0 text-dark">Sản Phẩm Của Chúng Tôi</h2>
     </div>
 
+    @if (ViewBag.ApiError != null)
+    {
+        <div class="alert alert-danger shadow-sm rounded-3">
+            <i class="fa fa-exclamation-triangle me-2"></i>@ViewBag.ApiError
+        </div>
+    }
+
     <div class="row g-4">
         <!-- SIDEBAR -->
         <div class="col-lg-3 col-md-4">
@@ -20,7 +27,8 @@
         <!-- DANH SÁCH SẢN PHẨM -->
         <div class="col-lg-9 col-md-8">
             <div class="row g-3">
-                @foreach (var item in Model) {
+                @foreach (var item in Model)
+                {
                     <div class="col-sm-6 col-lg-4">
                         <div class="card h-100 shadow-sm border-0 rounded-3 overflow-hidden product-card position-relative">
 
@@ -37,16 +45,16 @@
                                 <h6 class="card-title text-truncate mb-1" title="@item.TenHh">@item.TenHh</h6>
                                 <p class="text-primary fw-bold fs-5 mb-3" style="color: #81c408 !important;">$@item.DonGia</p>
 
-                                <!-- ĐÃ FIX: Thêm icon mắt vào nút Chi tiết -->
-                                <div class="btn-group mt-auto w-100 shadow-sm rounded-pill overflow-hidden">
-                                    <a asp-action="Details" asp-controller="HangHoas" asp-route-id="@item.MaHh" class="btn btn-sm btn-light border-end text-info">
+                                <div class="d-flex mt-auto w-100 shadow-sm rounded-pill overflow-hidden border">
+                                    <a asp-action="Details" asp-controller="HangHoas" asp-route-id="@item.MaHh" class="btn btn-sm btn-light border-end text-info flex-fill rounded-0">
                                         <i class="fa fa-eye me-1"></i> Chi tiết
                                     </a>
 
-                                    <!-- ĐÃ FIX: Liên kết nút Thêm giỏ hàng tới CartController -->
-                                    <a asp-action="AddToCart" asp-controller="Cart" asp-route-id="@item.MaHh" class="btn btn-sm btn-light text-success">
-                                        <i class="fa fa-shopping-cart me-1"></i> Thêm giỏ
-                                    </a>
+                                    <form asp-action="AddToCart" asp-controller="Cart" asp-route-id="@item.MaHh" method="post" class="flex-fill m-0">
+                                        <button type="submit" class="btn btn-sm btn-light text-success w-100 rounded-0">
+                                            <i class="fa fa-shopping-cart me-1"></i> Thêm giỏ
+                                        </button>
+                                    </form>
                                 </div>
                             </div>
                         </div>
@@ -69,7 +77,6 @@
             box-shadow: 0 .5rem 1rem rgba(0,0,0,.15) !important;
         }
 
-    /* ĐÃ FIX: Đổi màu thanh phân trang thành Xanh lá (Green) */
     .pagination .page-link {
         color: #81c408;
         border: none;

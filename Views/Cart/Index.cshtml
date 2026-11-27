@@ -2,6 +2,9 @@
 
 @{
     ViewData["Title"] = "Giỏ Hàng";
+    var items = Model?.ToList() ?? new List<LTWEB_QuaMonHai_CuoiKy.ViewModels.CartItem>();
+    var totalCount = items.Sum(x => x.SoLuong);
+    var totalAmount = items.Sum(x => x.DonGia * x.SoLuong);
 }
 
 <style>
@@ -37,7 +40,6 @@
         border: 1px solid #dee2e6;
         cursor: pointer;
         color: #666;
-        text-decoration: none !important;
     }
 
         .qty-btn:hover {
@@ -71,10 +73,25 @@
     <div class="container">
         <h2 class="mb-4 fw-bold"><i class="fa fa-shopping-cart me-2 text-success"></i>Giỏ Hàng Của Bạn</h2>
 
+        @if (TempData["Success"] != null)
+        {
+            <div class="alert alert-success alert-dismissible fade show shadow-sm rounded-3" role="alert">
+                <i class="fa fa-check-circle me-2"></i>@TempData["Success"]
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        }
+
+        @if (TempData["Error"] != null)
+        {
+            <div class="alert alert-danger alert-dismissible fade show shadow-sm rounded-3" role="alert">
+                <i class="fa fa-exclamation-triangle me-2"></i>@TempData["Error"]
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+        }
+
         <!-- Header Giỏ Hàng -->
         <div class="row py-3 px-2 mb-3 rounded shadow-sm cart-header d-none d-md-flex align-items-center mx-0">
-            <div class="col-md-1 text-center">Chọn</div>
-            <div class="col-md-4">Sản Phẩm</div>
+            <div class="col-md-5">Sản Phẩm</div>
             <div class="col-md-2 text-center">Đơn Giá</div>
             <div class="col-md-2 text-center">Số Lượng</div>
             <div class="col-md-2 text-center">Số Tiền</div>
@@ -83,125 +100,88 @@
 
         <!-- Danh sách sản phẩm -->
         <div id="cart-list">
-            @if (Model != null && Model.Any()) {
-                @foreach (var item in Model) {
+            @if (items.Any())
+            {
+                @foreach (var item in items)
+                {
                     <div class="row bg-white py-3 px-2 mb-2 rounded shadow-sm align-items-center cart-item-row mx-0" id="row-@item.MaHh">
-                        <!-- Checkbox chọn sản phẩm -->
-                        <div class="col-md-1 text-center">
-                            <input type="checkbox" class="form-check-input item-checkbox" data-id="@item.MaHh">
-                        </div>
-
                         <!-- Hình ảnh và tên -->
-                        <div class="col-md-4 d-flex align-items-center">
-                            <img src="~/img/Hinh/HangHoa/@item.Hinh" class="product-img rounded me-3" alt="@item.TenHh">
-                            <div><div class="fw-bold text-truncate" style="max-width: 250px;">@item.TenHh</div></div>
+                        <div class="col-md-5 d-flex align-items-center">
+                            <img src="@Url.Content("~/img/Hinh/HangHoa/" + (string.IsNullOrEmpty(item.Hinh) ? "no-image.jpg" : item.Hinh))"
+                                 class="product-img rounded me-3" alt="@item.TenHh">
+                            <div><div class="fw-bold text-truncate" style="max-width: 280px;">@item.TenHh</div></div>
                         </div>
 
                         <!-- Đơn giá (USD) -->
                         <div class="col-md-2 text-center">
-                            <span class="unit-price" data-price="@item.DonGia">@string.Format("{0:N0}$", item.DonGia)</span>
+                            <span class="unit-price" data-price="@item.DonGia">@string.Format("${0:N2}", item.DonGia)</span>
                         </div>
 
-                        <!-- Số lượng (Cập nhật qua Controller) -->
+                        <!-- Số lượng (POST + CSRF) -->
                         <div class="col-md-2 d-flex justify-content-center">
                             <div class="d-flex border rounded">
-                                <a asp-action="UpdateQuantity" asp-route-id="@item.MaHh" asp-route-delta="-1" class="qty-btn text-decoration-none">-</a>
+                                <form asp-action="UpdateQuantity" method="post" class="m-0">
+                                    <input type="hidden" name="id" value="@item.MaHh" />
+                                    <input type="hidden" name="delta" value="-1" />
+                                    <button type="submit" class="qty-btn">-</button>
+                                </form>
                                 <input type="text" class="qty-input" value="@item.SoLuong" readonly>
-                                <a asp-action="UpdateQuantity" asp-route-id="@item.MaHh" asp-route-delta="1" class="qty-btn text-decoration-none">+</a>
+                                <form asp-action="UpdateQuantity" method="post" class="m-0">
+                                    <input type="hidden" name="id" value="@item.MaHh" />
+                                    <input type="hidden" name="delta" value="1" />
+                                    <button type="submit" class="qty-btn">+</button>
+                                </form>
                             </div>
                         </div>
 
-                        <!-- Thành tiền của sản phẩm đó -->
+                        <!-- Thành tiền của sản phẩm -->
                         <div class="col-md-2 text-center text-orange fw-bold">
-                            <span class="item-total" id="item-total-@item.MaHh">@string.Format("{0:N0}$", item.DonGia * item.SoLuong)</span>
+                            <span class="item-total" id="item-total-@item.MaHh">@string.Format("${0:N2}", item.DonGia * item.SoLuong)</span>
                         </div>
 
-                        <!-- Nút Xóa -->
+                        <!-- Nút Xóa (POST + CSRF) -->
                         <div class="col-md-1 text-center">
-                            <a asp-action="Delete" asp-route-id="@item.MaHh" class="btn btn-sm btn-outline-danger shadow-sm">Xóa</a>
+                            <form asp-action="Delete" asp-route-id="@item.MaHh" method="post" class="m-0">
+                                <button type="submit" class="btn btn-sm btn-outline-danger shadow-sm">Xóa</button>
+                            </form>
                         </div>
                     </div>
                 }
             }
-            else {
+            else
+            {
                 <div class="bg-white p-5 text-center rounded shadow-sm">
                     <i class="fa fa-shopping-basket fa-3x text-muted mb-3"></i>
                     <p class="text-muted fs-5">Giỏ hàng của bạn đang trống.</p>
-                    <a href="/" class="btn btn-success px-4 rounded-pill">Tiếp tục mua sắm</a>
+                    <a asp-controller="Home" asp-action="Index" class="btn btn-success px-4 rounded-pill">Tiếp tục mua sắm</a>
                 </div>
             }
         </div>
 
         <!-- Footer Thanh Toán -->
         <div class="row py-3 px-4 mt-4 rounded shadow-sm sticky-bottom-custom align-items-center border-top mx-0">
-            <div class="col-md-6">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="checkAllFooter">
-                    <label class="form-check-label fw-bold" for="checkAllFooter">Chọn Tất Cả</label>
-                </div>
-            </div>
-            <div class="col-md-6 text-end">
-                <span>Tổng thanh toán (<span id="selected-count" class="fw-bold text-primary">0</span> sản phẩm):</span>
-                <span id="final-total" class="text-orange fs-3 fw-bold ms-3">0$</span>
-
-                <!-- Nút Mua Hàng: Mặc định bị vô hiệu hóa cho đến khi chọn sản phẩm -->
-                <a asp-action="Checkout" id="btn-checkout" class="btn btn-success btn-lg px-5 ms-3 shadow disabled">
-                    Mua Hàng
+            <div class="col-md-5">
+                <a asp-controller="Home" asp-action="Index" class="btn btn-outline-secondary rounded-pill px-4">
+                    <i class="fa fa-arrow-left me-2"></i>Tiếp tục mua sắm
                 </a>
+            </div>
+            <div class="col-md-7 text-end">
+                <span>Tổng thanh toán (<span class="fw-bold text-primary">@totalCount</span> sản phẩm):</span>
+                <span class="text-orange fs-3 fw-bold ms-3">@string.Format("${0:N2}", totalAmount)</span>
+
+                @if (items.Any())
+                {
+                    <a asp-action="Checkout" class="btn btn-success btn-lg px-5 ms-3 shadow">
+                        Mua Hàng
+                    </a>
+                }
+                else
+                {
+                    <button type="button" class="btn btn-success btn-lg px-5 ms-3 shadow" disabled>
+                        Mua Hàng
+                    </button>
+                }
             </div>
         </div>
     </div>
 </div>
-
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
-<script>
-    $(document).ready(function () {
-
-        // Khởi động lại trạng thái khi load trang
-        calculateCheckedTotal();
-
-        // 1. Khi bấm Chọn Tất Cả
-        $('#checkAllFooter').change(function () {
-            var isChecked = $(this).prop('checked');
-            $('.item-checkbox').prop('checked', isChecked);
-            calculateCheckedTotal();
-        });
-
-        // 2. Khi bấm chọn từng món lẻ
-        $('.item-checkbox').change(function () {
-            // Kiểm tra nếu tất cả đã chọn thì tích luôn "Chọn tất cả"
-            var allChecked = $('.item-checkbox:checked').length === $('.item-checkbox').length;
-            $('#checkAllFooter').prop('checked', allChecked);
-
-            calculateCheckedTotal();
-        });
-
-        // 3. Hàm tính tổng tiền dựa trên các sản phẩm được tích chọn
-        function calculateCheckedTotal() {
-            let total = 0;
-            let count = 0;
-
-            $('.item-checkbox:checked').each(function () {
-                let row = $(this).closest('.cart-item-row');
-                let price = parseFloat(row.find('.unit-price').data('price'));
-                let qty = parseInt(row.find('.qty-input').val());
-
-                if(!isNaN(price) && !isNaN(qty)) {
-                    total += price * qty;
-                    count++;
-                }
-            });
-
-            // Cập nhật lên giao diện Footer (Định dạng USD)
-            $('#final-total').text(new Intl.NumberFormat('en-US').format(total) + '$');
-            $('#selected-count').text(count);
-
-            // Bật/Tắt nút Mua Hàng
-            if (count > 0) {
-                $('#btn-checkout').removeClass('disabled');
-            } else {
-                $('#btn-checkout').addClass('disabled');
-            }
-        }
-    });
-</script>
